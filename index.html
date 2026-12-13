@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Caption APP</title>
+<style>
+:root{--bg:#120b1c;--panel:#1c1229;--panel2:#26183a;--line:#3a2754;--tx:#f3eafc;--mut:#a794c0;--fu:#d946ef;--am:#fbbf24;--err:#ff6b7a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+header{padding:14px 22px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:14px}
+h1{margin:0;font:900 24px Impact,"Arial Black",sans-serif;letter-spacing:.5px}
+h1 b{color:var(--fu)} h1 i{color:var(--am);font-style:normal}
+header span{color:var(--mut)}
+main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);gap:18px;padding:18px 22px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.stage{background:#000;border:1px solid var(--line);border-radius:10px;display:flex;justify-content:center;align-items:center;min-height:240px;overflow:hidden}
+canvas{display:block;max-width:100%;max-height:68vh;width:auto;height:auto}
+.bar{display:flex;gap:10px;align-items:center;margin-top:10px}
+.bar input[type=range]{flex:1}
+.time{font-variant-numeric:tabular-nums;color:var(--mut);min-width:96px;text-align:right}
+aside{display:flex;flex-direction:column;gap:12px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+h2{margin:0 0 10px;font-size:15px;color:var(--am)}
+label{display:block;color:var(--mut);margin:8px 0 3px;font-size:13px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+select,input[type=text],input[type=number],input[type=file],textarea{width:100%;background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit}
+input[type=color]{width:100%;height:34px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px}
+input[type=range]{accent-color:var(--fu);width:100%}
+button{background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--fu)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--fu);border-color:var(--fu);color:#1a0620;font-weight:700}
+button.am{background:var(--am);border-color:var(--am);color:#2a1c00;font-weight:700}
+:focus-visible{outline:2px solid var(--am);outline-offset:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.prog{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;margin-top:8px;display:none}
+.prog div{height:100%;width:0;background:linear-gradient(90deg,var(--fu),var(--am));transition:width .2s}
+.st{color:var(--mut);margin-top:6px;min-height:18px}
+#err{display:none;margin-top:10px;border:1px solid var(--err);background:#2a0e16;color:#ffd0d6;border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;font:12px/1.4 Consolas,monospace}
+#lines{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+textarea{min-height:84px;resize:vertical;font:inherit}
+.ln{display:grid;grid-template-columns:70px 1fr 1fr;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.ln button{padding:5px;font-size:12px;font-variant-numeric:tabular-nums}
+.ln.on button{border-color:var(--am);color:var(--am)}
+.ln.on input{border-color:var(--am)}
+.empty{color:var(--mut)}
+</style>
+</head>
+<body>
+<header><h1>Auto <b>Caption</b> <i>APP</i></h1><span>Caption dinamis otomatis dari video. Semua diproses di browser Anda.</span></header>
+<main>
+<div>
+  <div class="stage"><canvas id="cv" width="1280" height="720"></canvas></div>
+  <div class="bar">
+    <button id="bPlay" class="pri" disabled>Putar</button>
+    <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Posisi video" disabled>
+    <span class="time" id="tm">0:00.0 / 0:00.0</span>
+  </div>
+  <div id="err" role="alert"></div>
+</div>
+<aside>
+  <section>
+    <h2>1. Video</h2>
+    <input type="file" id="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v">
+    <div class="btns"><button id="bDemo">Coba demo</button></div>
+  </section>
+  <section>
+    <h2>2. Transkripsi (Whisper)</h2>
+    <div class="row">
+      <div><label for="model">Model</label><select id="model">
+        <option value="Xenova/whisper-tiny">Whisper Tiny (cepat, ±40 MB)</option>
+        <option value="Xenova/whisper-base">Whisper Base (lebih akurat, ±75 MB)</option>
+        <option value="Xenova/whisper-small">Whisper Small (paling akurat, ±250 MB)</option></select></div>
+      <div><label for="lang">Bahasa</label><select id="lang">
+        <option value="indonesian">Indonesia</option><option value="english">Inggris</option>
+        <option value="javanese">Jawa</option><option value="sundanese">Sunda</option>
+        <option value="auto">Deteksi otomatis</option></select></div>
+    </div>
+    <div class="btns"><button id="bTr" class="pri" disabled>Buat caption otomatis</button></div>
+    <div class="prog" id="pg"><div id="pgb"></div></div>
+    <div class="st" id="st"></div>
+  </section>
+  <section>
+    <h2>3. Gaya caption</h2>
+    <label for="style">Gaya</label>
+    <select id="style"><option value="viral">Viral (kapital, kata aktif membesar)</option><option value="karaoke">Karaoke</option><option value="minimal">Minimal (putih beroutline)</option><option value="neon">Kotak neon</option></select>
+    <div class="row">
+      <div><label for="font">Font</label><select id="font">
+        <option>Impact</option><option>Arial Black</option><option>Verdana</option><option>Trebuchet MS</option><option>Georgia</option><option>Courier New</option></select></div>
+      <div><label for="pos">Posisi</label><select id="pos"><option value="0.80">Bawah</option><option value="0.5">Tengah</option><option value="0.15">Atas</option></select></div>
+    </div>
+    <label for="size">Ukuran: <span id="sizeV">6</span>%</label>
+    <input type="range" id="size" min="3" max="12" step="0.5" value="6">
+    <div class="row">
+      <div><label for="c1">Warna teks</label><input type="color" id="c1" value="#ffffff"></div>
+      <div><label for="c2">Warna kata aktif</label><input type="color" id="c2" value="#fbbf24"></div>
+    </div>
+    <label for="ratio">Rasio</label>
+    <select id="ratio"><option value="orig">Asli</option><option value="916">9:16 (crop tengah)</option></select>
+  </section>
+  <section>
+    <h2>4. Editor caption</h2>
+    <label for="off">Geser waktu global: <span id="offV">0.00</span> s</label>
+    <input type="range" id="off" min="-1" max="1" step="0.01" value="0">
+    <div id="lines" style="margin-top:8px"><div class="empty">Belum ada caption. Buat otomatis atau coba demo.</div></div>
+    <div class="st" id="est">Ubah waktu mulai/selesai (detik); kata di dalam baris ikut menyesuaikan secara proporsional.</div>
+  </section>
+  <section>
+    <h2>5. Koreksi kata</h2>
+    <label for="dict">Kamus koreksi (satu aturan per baris: salah =&gt; benar)</label>
+    <textarea id="dict" spellcheck="false" placeholder="pake => pakai&#10;auto kapsyen => Auto Caption"></textarea>
+    <div class="btns"><button id="bDict">Terapkan kamus</button></div>
+    <div class="st" id="dst">Cocok kata utuh, tanpa peduli huruf besar-kecil dan tanda baca. Kamus tersimpan di browser ini.</div>
+    <label for="fr1">Cari dan ganti (sekali pakai)</label>
+    <div class="row"><input type="text" id="fr1" placeholder="Cari"><input type="text" id="fr2" placeholder="Ganti dengan"></div>
+    <div class="btns"><button id="bFr">Ganti semua</button></div>
+    <div class="st" id="fst"></div>
+  </section>
+  <section>
+    <h2>6. Ekspor</h2>
+    <div class="btns">
+      <button id="bVid" class="am" disabled>Ekspor video (.webm)</button>
+      <button id="bSrt" disabled>Unduh .srt</button>
+      <button id="bVtt" disabled>Unduh .vtt</button>
+    </div>
+    <div class="prog" id="pg2"><div id="pgb2"></div></div>
+    <div class="st" id="st2">Ekspor berjalan real-time. Biarkan tab tetap terbuka dan terlihat.</div>
+  </section>
+</aside>
+</main>
+
+<video id="vid" playsinline preload="auto" style="display:none"></video>
+
+<script>
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const cv=$('cv'), ctx=cv.getContext('2d'), vid=$('vid');
+let file=null, objUrl=null, demo=false, demoT=0, demoDur=0, playing=false, lastTs=0;
+let words=[], lines=[], offset=0, exporting=false, exportDone=null, engines={}, noWorker=false;
+let actx=null, mAudio=null, mDest=null, mGain=null;
+
+/* ---------- Error ---------- */
+function showErr(title, e){
+  const box=$('err'); let msg=title;
+  if(e){ msg+='\n\n'+(e.name?e.name+': ':'')+(e.message||String(e)); if(e.stack) msg+='\n'+String(e.stack).split('\n').slice(0,4).join('\n'); }
+  box.textContent=msg; box.style.display='block'; console.error(title,e);
+}
+function clearErr(){ $('err').style.display='none'; }
+window.addEventListener('error',ev=>showErr('Kesalahan tak terduga di halaman.',ev.error||new Error(ev.message)));
+window.addEventListener('unhandledrejection',ev=>showErr('Proses gagal (promise ditolak).',ev.reason instanceof Error?ev.reason:new Error(String(ev.reason))));
+
+/* ---------- Waktu & pemutar ---------- */
+const curT=()=>demo?demoT:(vid.currentTime||0);
+const dur=()=>demo?demoDur:(vid.duration&&isFinite(vid.duration)?vid.duration:0);
+function setT(t){ t=Math.max(0,Math.min(t,dur()||0)); if(demo) demoT=t; else vid.currentTime=t; }
+const fmt=t=>{t=Math.max(0,t);const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(1).padStart(4,'0');};
+function play(){ if(!dur()) return; if(curT()>=dur()-0.05) setT(0);
+  playing=true; lastTs=performance.now(); if(!demo) vid.play().catch(e=>{playing=false;showErr('Video tidak bisa diputar.',e);updBtn();}); updBtn(); }
+function pause(){ playing=false; if(!demo) vid.pause(); updBtn(); }
+function updBtn(){ $('bPlay').textContent=playing?'Jeda':'Putar'; }
+$('bPlay').onclick=()=>playing?pause():play();
+$('seek').oninput=e=>setT(parseFloat(e.target.value));
+vid.addEventListener('ended',()=>{playing=false;updBtn(); if(exporting&&exportDone) exportDone();});
+
+/* ---------- Ukuran canvas ---------- */
+function sizeCanvas(){
+  let W=1280,H=720;
+  if($('ratio').value==='916'){W=720;H=1280;}
+  else if(!demo&&vid.videoWidth){ const k=Math.min(1,1280/Math.max(vid.videoWidth,vid.videoHeight)); W=Math.round(vid.videoWidth*k/2)*2; H=Math.round(vid.videoHeight*k/2)*2; }
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
+}
+$('ratio').onchange=sizeCanvas;
+
+/* ---------- Caption: data ---------- */
+function buildLines(){
+  lines=[]; for(let i=0;i<words.length;i+=3){ const w=words.slice(i,i+3); lines.push({words:w,start:w[0].start,end:w[w.length-1].end}); }
+  renderEditor(); const ok=lines.length>0; ['bVid','bSrt','bVtt'].forEach(i=>$(i).disabled=!ok||(!demo&&!file&&i==='bVid'));
+}
+function lineText(l){return l.words.map(w=>w.text).join(' ');}
+function renderEditor(){
+  const box=$('lines'); box.innerHTML='';
+  if(!lines.length){box.innerHTML='<div class="empty">Belum ada caption. Buat otomatis atau coba demo.</div>';return;}
+  lines.forEach((l,i)=>{
+    const r=document.createElement('div'); r.className='ln'; r.id='ln'+i;
+    const b=document.createElement('button'); b.textContent='Lompat'; b.title='Lompat ke baris ini';
+    b.onclick=()=>{pause();setT(l.start+offset+0.02);};
+    const mk=(v,lab)=>{const n=document.createElement('input');n.type='number';n.step='0.01';n.min='0';n.value=v.toFixed(2);n.title=lab;n.setAttribute('aria-label',lab+', baris '+(i+1));return n;};
+    const s1=mk(l.start,'Mulai (detik)'), e1=mk(l.end,'Selesai (detik)');
+    const go=()=>retime(i,parseFloat(s1.value),parseFloat(e1.value),s1,e1);
+    s1.onchange=go; e1.onchange=go;
+    const inp=document.createElement('input'); inp.type='text'; inp.value=lineText(l); inp.style.gridColumn='1/-1'; inp.setAttribute('aria-label','Teks baris '+(i+1));
+    inp.oninput=()=>editLine(i,inp.value);
+    r.append(b,s1,e1,inp); box.append(r);
+  });
+}
+function retime(i,ns,ne,s1,e1){
+  const l=lines[i];
+  if(!(ns>=0)||!(ne>ns+0.05)){ $('est').textContent='Waktu tidak valid: selesai harus lebih besar dari mulai.'; s1.value=l.start.toFixed(2); e1.value=l.end.toFixed(2); return; }
+  const oS=l.start, span=l.end-l.start, n=l.words.length;
+  l.words.forEach((w,k)=>{
+    if(span>0.001){ const f=(ne-ns)/span; w.start=ns+(w.start-oS)*f; w.end=ns+(w.end-oS)*f; }
+    else { w.start=ns+(ne-ns)*k/n; w.end=ns+(ne-ns)*(k+1)/n; }
+  });
+  l.start=ns; l.end=ne; s1.value=ns.toFixed(2); e1.value=ne.toFixed(2);
+  $('est').textContent='Waktu baris '+(i+1)+' diperbarui.';
+}
+function editLine(i,val){
+  const l=lines[i], parts=val.trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return;
+  if(parts.length===l.words.length){ parts.forEach((p,k)=>l.words[k].text=p); }
+  else { const step=(l.end-l.start)/parts.length; l.words=parts.map((p,k)=>({text:p,start:l.start+k*step,end:l.start+(k+1)*step})); }
+  words=lines.flatMap(x=>x.words);
+}
+$('off').oninput=e=>{offset=parseFloat(e.target.value);$('offV').textContent=offset.toFixed(2);};
+$('size').oninput=e=>$('sizeV').textContent=e.target.value;
+
+/* ---------- Render caption ---------- */
+function activeLine(t){
+  for(let i=0;i<lines.length;i++){ const l=lines[i], nx=lines[i+1];
+    const stop=nx?Math.min(nx.start,l.end+0.8):l.end+0.8;
+    if(t>=l.start&&t<stop) return i; }
+  return -1;
+}
+let lastOn=-1;
+function drawCaption(t){
+  const te=t-offset, li=activeLine(te);
+  if(li!==lastOn){ const o=$('ln'+lastOn); if(o)o.classList.remove('on'); const n=$('ln'+li); if(n){n.classList.add('on'); if(!exporting&&playing)n.scrollIntoView({block:'nearest'});} lastOn=li; }
+  if(li<0) return;
+  const L=lines[li], st=$('style').value, W=cv.width, H=cv.height;
+  const fs=W*parseFloat($('size').value)/100, c1=$('c1').value, c2=$('c2').value, fam=$('font').value;
+  ctx.save(); ctx.font=`${st==='minimal'?'bold':'900'} ${fs}px "${fam}",Impact,sans-serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.lineJoin='round';
+  const maxW=W*0.88, sp=fs*0.3, lh=fs*1.3;
+  const items=L.words.map(w=>{const tx=st==='viral'?w.text.toUpperCase():w.text;return{w,tx,wd:ctx.measureText(tx).width};});
+  let rows=[[]], rw=0;
+  items.forEach(it=>{ if(rw+it.wd>maxW&&rows[rows.length-1].length){rows.push([]);rw=0;} rows[rows.length-1].push(it); rw+=it.wd+sp; });
+  const widths=rows.map(r=>r.reduce((a,it)=>a+it.wd,0)+sp*(r.length-1));
+  const blockH=rows.length*lh, cy0=H*parseFloat($('pos').value)-blockH/2;
+  let act=-1; items.forEach((it,k)=>{ if(te>=it.w.start) act=k; });
+  if(st==='neon'){
+    const bw=Math.max(...widths)+fs*1.1, bh=blockH+fs*0.5, bx=W/2-bw/2, by=cy0-fs*0.25;
+    ctx.shadowColor='#d946ef'; ctx.shadowBlur=fs*0.7; ctx.fillStyle='rgba(22,6,34,.82)'; ctx.strokeStyle='#d946ef'; ctx.lineWidth=fs*0.08;
+    ctx.beginPath(); ctx.roundRect?ctx.roundRect(bx,by,bw,bh,fs*0.3):ctx.rect(bx,by,bw,bh); ctx.fill(); ctx.stroke(); ctx.shadowBlur=0;
+  }
+  let idx=0;
+  rows.forEach((r,ri)=>{
+    let x=W/2-widths[ri]/2; const cy=cy0+ri*lh+lh/2;
+    r.forEach(it=>{
+      const cx=x+it.wd/2, k=idx++, w=it.w, past=k<act, isAct=k===act;
+      const prog=Math.max(0,Math.min(1,(te-w.start)/Math.max(0.05,w.end-w.start)));
+      ctx.save();
+      if(st==='viral'){
+        ctx.translate(cx,cy); const s=isAct?1.2:1; ctx.scale(s,s);
+        ctx.lineWidth=fs*0.2; ctx.strokeStyle='#000'; ctx.strokeText(it.tx,0,0);
+        ctx.fillStyle=isAct?c2:c1; ctx.fillText(it.tx,0,0);
+      } else if(st==='karaoke'){
+        ctx.lineWidth=fs*0.16; ctx.strokeStyle='#000'; ctx.strokeText(it.tx,cx,cy);
+        ctx.fillStyle=c1; ctx.fillText(it.tx,cx,cy);
+        if(past||isAct){ if(isAct){ctx.beginPath();ctx.rect(cx-it.wd/2,cy-fs,it.wd*prog,fs*2);ctx.clip();}
+          ctx.fillStyle=c2; ctx.fillText(it.tx,cx,cy); }
+      } else if(st==='minimal'){
+        ctx.lineWidth=fs*0.14; ctx.strokeStyle='#000'; ctx.strokeText(it.tx,cx,cy);
+        ctx.fillStyle=c1; ctx.fillText(it.tx,cx,cy);
+      } else {
+        ctx.shadowColor='#d946ef'; ctx.shadowBlur=fs*0.35;
+        ctx.fillStyle=isAct?c2:c1; ctx.fillText(it.tx,cx,cy);
+      }
+      ctx.restore(); x+=it.wd+sp;
+    });
+  });
+  ctx.restore();
+}
+
+/* ---------- Gambar frame ---------- */
+function drawFrame(){
+  const W=cv.width,H=cv.height,t=curT();
+  if(demo){
+    const g=ctx.createLinearGradient(0,0,W,H), p=(Math.sin(t*0.6)+1)/2;
+    g.addColorStop(0,`hsl(${290+p*30},60%,${14+p*8}%)`); g.addColorStop(1,`hsl(${35+p*10},70%,${18+p*6}%)`);
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='rgba(255,255,255,.07)';
+    for(let i=0;i<6;i++){const x=(W*(i+.5)/6),r=Math.abs(Math.sin(t*1.4+i))*H*0.18+H*0.04;ctx.fillRect(x-14,H*0.35-r/2,28,r);}
+  } else {
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+    if(vid.videoWidth&&vid.readyState>=2){
+      const k=Math.max(W/vid.videoWidth,H/vid.videoHeight), dw=vid.videoWidth*k, dh=vid.videoHeight*k;
+      ctx.drawImage(vid,(W-dw)/2,(H-dh)/2,dw,dh);
+    } else if(file){ ctx.fillStyle='#a794c0'; ctx.font='28px sans-serif'; ctx.textAlign='center'; ctx.fillText('Memuat video…',W/2,H/2); }
+    else { ctx.fillStyle='#a794c0'; ctx.font='28px sans-serif'; ctx.textAlign='center'; ctx.fillText('Pilih video atau klik "Coba demo"',W/2,H/2); }
+  }
+  if(lines.length) drawCaption(t);
+}
+function tick(ts){
+  if(demo&&playing){ demoT+=(ts-lastTs)/1000; if(demoT>=demoDur){demoT=demoDur;playing=false;updBtn();if(exporting&&exportDone)exportDone();} }
+  lastTs=ts;
+  try{ drawFrame(); }catch(e){ showErr('Gagal menggambar frame.',e); }
+  const d=dur(), t=curT(); $('seek').max=d||1; if(document.activeElement!==$('seek')) $('seek').value=t;
+  $('tm').textContent=fmt(t)+' / '+fmt(d);
+  if(exporting&&d){ const p=Math.min(100,t/d*100); $('pgb2').style.width=p+'%'; $('st2').textContent='Merekam video… '+Math.round(p)+'%'; }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- Muat video ---------- */
+$('file').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return; clearErr(); pause();
+  file=f; demo=false; words=[]; lines=[]; buildLines(); lastOn=-1;
+  if(objUrl) URL.revokeObjectURL(objUrl);
+  objUrl=URL.createObjectURL(f); vid.preload='auto'; vid.src=objUrl; vid.load();
+  $('bTr').disabled=false; $('bPlay').disabled=true; $('seek').disabled=true; $('st').textContent='Memuat '+f.name+'…';
+  setTimeout(()=>{ if(file===f&&!vid.videoWidth&&!vid.error) showErr('Video belum bisa dibuka setelah 6 detik. Kemungkinan codec tidak didukung browser (mis. HEVC/H.265). Konversi ke MP4 H.264 atau WebM lalu coba lagi.'); },6000);
+};
+vid.addEventListener('loadedmetadata',()=>{ if(demo) return; sizeCanvas(); $('bPlay').disabled=false; $('seek').disabled=false; $('st').textContent='Video siap. Klik "Buat caption otomatis".'; try{vid.currentTime=0.05;}catch(_){} });
+vid.addEventListener('loadeddata',()=>{ if(!demo&&vid.currentTime<0.01) try{vid.currentTime=0.05;}catch(_){} });
+vid.addEventListener('error',()=>{
+  if(demo||!file) return; const c=vid.error?vid.error.code:0;
+  const names={1:'dibatalkan',2:'kesalahan jaringan/berkas',3:'gagal didekode',4:'format/codec tidak didukung'};
+  showErr(`Browser tidak bisa membuka video ini (${names[c]||'tidak diketahui'}, kode ${c}). Kemungkinan codec tidak didukung (mis. HEVC/H.265). Konversi ke MP4 H.264 atau WebM lalu coba lagi.`, vid.error||null);
+  $('bPlay').disabled=true;
+});
+
+/* ---------- Demo ---------- */
+$('bDemo').onclick=()=>{
+  clearErr(); pause(); demo=true; file=file; 
+  const txt='Halo semua selamat datang di Auto Caption APP aplikasi pembuat caption otomatis langsung dari browser kamu tanpa server dan tanpa kunci API silakan coba berbagai gaya yang tersedia'.split(' ');
+  words=txt.map((t,i)=>({text:t,start:0.4+i*0.42,end:0.4+(i+1)*0.42-0.04}));
+  closeGaps(words); demoDur=words[words.length-1].end+1.5; demoT=0; sizeCanvas(); buildLines();
+  $('bPlay').disabled=false; $('seek').disabled=false; $('st').textContent='Mode demo aktif (tanpa video dan tanpa audio).'; play();
+};
+
+/* ---------- Utilitas kata ---------- */
+const NP=/[^\p{L}\p{N}]+/gu;
+const norm=t=>t.toLowerCase().replace(NP,'');
+const punct=t=>[t.match(/^[^\p{L}\p{N}]*/u)[0],t.match(/[^\p{L}\p{N}]*$/u)[0]];
+function closeGaps(arr){ for(let i=0;i<arr.length-1;i++){ const g=arr[i+1].start-arr[i].end; if(g>0&&g<0.6) arr[i].end=arr[i+1].start; } }
+function applyRules(rules){
+  const arr=lines.length?lines.flatMap(l=>l.words):words;
+  rules=rules.filter(r=>r.l.length).sort((a,b)=>b.l.length-a.l.length);
+  const out=[]; let i=0, cnt=0;
+  while(i<arr.length){
+    let hit=null;
+    for(const r of rules){ const n=r.l.length; if(i+n>arr.length) continue; let ok=true;
+      for(let k=0;k<n;k++) if(norm(arr[i+k].text)!==r.l[k]){ok=false;break;}
+      if(ok){hit=r;break;} }
+    if(!hit){out.push(arr[i++]);continue;}
+    const n=hit.l.length, m=hit.r.length, seg=arr.slice(i,i+n), a=seg[0].start, b=seg[n-1].end;
+    if(m===n){ seg.forEach((w,k)=>{ const [ld,tr]=punct(w.text); out.push({text:ld+hit.r[k]+tr,start:w.start,end:w.end}); }); }
+    else { const ld=punct(seg[0].text)[0], tr=punct(seg[n-1].text)[1];
+      for(let k=0;k<m;k++){ let t=hit.r[k]; if(k===0)t=ld+t; if(k===m-1)t+=tr; out.push({text:t,start:a+(b-a)*k/m,end:a+(b-a)*(k+1)/m}); } }
+    i+=n; cnt++;
+  }
+  if(cnt){ words=out; buildLines(); }
+  return cnt;
+}
+function parseDict(t){
+  const rules=[];
+  t.split(/\r?\n/).forEach(ln=>{ const p=ln.indexOf('=>'); if(p<0) return;
+    const l=ln.slice(0,p).trim().split(/\s+/).map(norm).filter(Boolean), r=ln.slice(p+2).trim().split(/\s+/).filter(Boolean);
+    if(l.length) rules.push({l,r}); });
+  return rules;
+}
+try{ $('dict').value=localStorage.getItem('acapp.dict')||''; }catch(_){}
+$('dict').addEventListener('input',()=>{ try{localStorage.setItem('acapp.dict',$('dict').value);}catch(_){} });
+$('bDict').onclick=()=>{
+  if(!lines.length){ $('dst').textContent='Belum ada caption untuk dikoreksi.'; return; }
+  const c=applyRules(parseDict($('dict').value));
+  $('dst').textContent=c?c+' penggantian diterapkan.':'Tidak ada kata yang cocok dengan kamus.';
+};
+$('bFr').onclick=()=>{
+  const f=$('fr1').value.trim().split(/\s+/).map(norm).filter(Boolean);
+  if(!f.length){ $('fst').textContent='Isi kolom "Cari" terlebih dahulu.'; return; }
+  if(!lines.length){ $('fst').textContent='Belum ada caption.'; return; }
+  const c=applyRules([{l:f,r:$('fr2').value.trim().split(/\s+/).filter(Boolean)}]);
+  $('fst').textContent=c?c+' penggantian diterapkan.':'Tidak ada kata yang cocok.';
+};
+
+/* ---------- Transkripsi ---------- */
+function setProg(p,txt){ $('pg').style.display='block'; $('pgb').style.width=Math.max(0,Math.min(100,p))+'%'; if(txt) $('st').textContent=txt; }
+async function getMono(f){
+  const buf=await f.arrayBuffer(); const AC=window.AudioContext||window.webkitAudioContext;
+  const ac=new AC({sampleRate:16000});
+  let ab; try{ ab=await ac.decodeAudioData(buf); }catch(e){ ac.close(); throw new Error('Audio dari berkas ini tidak bisa didekode (tidak ada audio atau codec audio tidak didukung): '+(e&&e.message?e.message:e)); }
+  ac.close();
+  const n=ab.length, out=new Float32Array(n), ch=ab.numberOfChannels;
+  for(let c=0;c<ch;c++){ const d=ab.getChannelData(c); for(let i=0;i<n;i++) out[i]+=d[i]/ch; }
+  return out;
+}
+/* Kode ini dijalankan di dalam Web Worker (dikirim lewat Blob). */
+function workerMain(){
+  let tf=null, asr=null, cur=null;
+  self.onmessage=async ev=>{
+    const m=ev.data;
+    try{
+      if(m.type==='load'){
+        if(!tf){ tf=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3'); tf.env.allowLocalModels=false; }
+        if(cur!==m.model){
+          asr=await tf.pipeline('automatic-speech-recognition',m.model,{progress_callback:p=>self.postMessage({type:'progress',p:{status:p.status,file:p.file,loaded:p.loaded,total:p.total}})});
+          cur=m.model;
+        }
+        self.postMessage({type:'ready'});
+      } else if(m.type==='run'){
+        const o=await asr(m.audio,m.opts); self.postMessage({type:'result',chunks:o.chunks||[]});
+      }
+    }catch(err){ self.postMessage({type:'error',message:(err&&err.name?err.name+': ':'')+(err&&err.message?err.message:String(err))}); }
+  };
+}
+function startWorker(model,onP){
+  return new Promise((resolve,reject)=>{
+    let w;
+    try{ const url=URL.createObjectURL(new Blob(['('+workerMain.toString()+')()'],{type:'text/javascript'})); w=new Worker(url,{type:'module'}); }
+    catch(e){ reject(e); return; }
+    const fail=e=>{ try{w.terminate();}catch(_){} reject(e instanceof Error?e:new Error('Worker gagal dimuat')); };
+    w.onerror=ev=>{ if(ev.preventDefault) ev.preventDefault(); fail(new Error(ev.message||'Worker gagal dimuat')); };
+    w.onmessage=ev=>{
+      const m=ev.data;
+      if(m.type==='progress') onP(m.p);
+      else if(m.type==='error') fail(new Error(m.message));
+      else if(m.type==='ready'){
+        let cur=null;
+        const done=(fn,v)=>{ const c=cur; cur=null; if(c) c[fn](v); };
+        w.onmessage=e2=>{ const d=e2.data; if(d.type==='result') done('res',d.chunks); else if(d.type==='error') done('rej',new Error(d.message)); };
+        w.onerror=e2=>done('rej',new Error(e2.message||'Worker error'));
+        resolve({kind:'Worker',run:(seg,opts)=>new Promise((res,rej)=>{ cur={res,rej}; const a=seg.slice(); w.postMessage({type:'run',audio:a,opts},[a.buffer]); })});
+      }
+    };
+    w.postMessage({type:'load',model});
+  });
+}
+async function startMain(model,onP){
+  let tf;
+  try{ tf=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3'); }
+  catch(e){ throw Object.assign(new Error('Gagal memuat Transformers.js dari cdn.jsdelivr.net. Periksa koneksi internet atau pemblokir konten. Detail: '+(e&&e.message?e.message:e)),{name:'LoadError'}); }
+  tf.env.allowLocalModels=false;
+  let asr;
+  try{ asr=await tf.pipeline('automatic-speech-recognition',model,{progress_callback:onP}); }
+  catch(e){ throw Object.assign(new Error('Gagal mengunduh/memuat model '+model+' dari Hugging Face. Periksa koneksi internet. Detail: '+(e&&e.message?e.message:e)),{name:'ModelError'}); }
+  return {kind:'thread utama',run:async(seg,opts)=>{ const o=await asr(seg,opts); return o.chunks||[]; }};
+}
+$('bTr').onclick=async()=>{
+  if(!file){showErr('Pilih video terlebih dahulu.');return;}
+  clearErr(); pause(); $('bTr').disabled=true;
+  try{
+    const mid=$('model').value;
+    if(!engines[mid]){
+      setProg(0,'Memuat pustaka Transformers.js…');
+      let files={};
+      const onP=p=>{
+        if(p.status==='progress'&&p.file){ files[p.file]={l:p.loaded||0,t:p.total||0}; let L=0,T=0; for(const k in files){L+=files[k].l;T+=files[k].t;} if(T) setProg(L/T*100,'Mengunduh model: '+Math.round(L/T*100)+'%'); }
+        else if(p.status==='ready') setProg(100,'Model siap.');
+      };
+      let eng=null;
+      if(window.Worker&&!noWorker){
+        try{ eng=await startWorker(mid,onP); }
+        catch(e){ noWorker=true; files={}; console.warn('Worker gagal',e); $('st').textContent='Worker tidak tersedia ('+(e&&e.message?e.message:e)+'). Memakai thread utama…'; }
+      }
+      if(!eng) eng=await startMain(mid,onP);
+      engines[mid]=eng;
+    }
+    const eng=engines[mid];
+    setProg(0,'Membaca audio dari video…');
+    const pcm=await getMono(file);
+    const SR=16000, WIN=28*SR, STEP=24*SR, PAD=2, n=pcm.length, lang=$('lang').value;
+    const total=n<=WIN?1:Math.ceil((n-WIN)/STEP)+1, all=[];
+    for(let i=0;i<total;i++){
+      setProg(i/total*100,`Transkripsi (${eng.kind}): bagian ${i+1} dari ${total}`);
+      await new Promise(r=>setTimeout(r,20));
+      const s0=i*STEP, off=s0/SR, seg=pcm.subarray(s0,Math.min(n,s0+WIN));
+      const keepFrom=i===0?-Infinity:off+PAD, keepTo=i===total-1?Infinity:off+WIN/SR-PAD;
+      const opts={return_timestamps:'word',task:'transcribe'}; if(lang!=='auto') opts.language=lang;
+      const chunks=await eng.run(seg,opts);
+      let lastE=off;
+      chunks.forEach(c=>{ const tx=(c.text||'').trim(); if(!tx) return;
+        const ts=c.timestamp||[null,null];
+        const st=ts[0]==null?lastE:ts[0]+off, en=ts[1]==null?null:ts[1]+off;
+        lastE=en==null?st:en;
+        const mid2=(st+(en==null?st:en))/2;
+        if(mid2>=keepFrom&&mid2<keepTo) all.push({text:tx,start:st,end:en}); });
+    }
+    all.sort((a,b)=>a.start-b.start);
+    for(let i=0;i<all.length;i++){ const w=all[i];
+      if(w.end==null){ const nx=all[i+1]; w.end=nx?nx.start:w.start+0.4; }
+      if(w.end<=w.start) w.end=w.start+0.15; }
+    if(!all.length) throw new Error('Tidak ada ucapan yang terdeteksi. Coba bahasa lain, model yang lebih besar, atau video dengan suara lebih jelas.');
+    words=all; closeGaps(words); demo=false; lines=[]; buildLines();
+    const fixed=applyRules(parseDict($('dict').value));
+    setProg(100,`Selesai: ${words.length} kata, ${lines.length} baris caption.`+(fixed?` Kamus: ${fixed} penggantian.`:''));
+  }catch(e){ showErr('Transkripsi gagal.',e); $('st').textContent='Gagal. Lihat pesan error di bawah pemutar.'; }
+  finally{ $('bTr').disabled=!file; }
+};
+
+/* ---------- SRT / VTT ---------- */
+function tstamp(t,comma){ t=Math.max(0,t+offset); const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=Math.floor(t%60),ms=Math.round((t-Math.floor(t))*1000)%1000;
+  const p=(n,l=2)=>String(n).padStart(l,'0'); return `${p(h)}:${p(m)}:${p(s)}${comma?',':'.'}${p(ms,3)}`; }
+function dl(name,blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+function subs(kind){
+  const vtt=kind==='vtt'; let o=vtt?'WEBVTT\n\n':'';
+  lines.forEach((l,i)=>{ o+=(vtt?'':(i+1)+'\n')+tstamp(l.start,!vtt)+' --> '+tstamp(l.end,!vtt)+'\n'+lineText(l)+'\n\n'; });
+  dl('caption.'+kind,new Blob([o],{type:'text/plain;charset=utf-8'}));
+}
+$('bSrt').onclick=()=>subs('srt'); $('bVtt').onclick=()=>subs('vtt');
+
+/* ---------- Ekspor video ---------- */
+function ensureAudio(){
+  if(actx) return;
+  const AC=window.AudioContext||window.webkitAudioContext; actx=new AC();
+  mAudio=actx.createMediaElementSource(vid); mDest=actx.createMediaStreamDestination(); mGain=actx.createGain();
+  mAudio.connect(mGain); mGain.connect(actx.destination); mAudio.connect(mDest);
+}
+$('bVid').onclick=async()=>{
+  clearErr(); pause();
+  const btns=['bVid','bSrt','bVtt','bTr','bPlay'].map($); btns.forEach(b=>b.disabled=true);
+  let rec=null;
+  try{
+    if(!lines.length) throw new Error('Belum ada caption untuk diekspor.');
+    if(!window.MediaRecorder||!cv.captureStream) throw new Error('Browser ini tidak mendukung MediaRecorder / canvas.captureStream. Gunakan Chrome, Edge, atau Firefox terbaru.');
+    sizeCanvas(); setT(0);
+    if(!demo) await new Promise(r=>{ if(vid.currentTime<0.01) return r(); vid.addEventListener('seeked',r,{once:true}); setTimeout(r,1500); });
+    const stream=cv.captureStream(30);
+    if(!demo){ ensureAudio(); await actx.resume(); mGain.gain.value=0; mDest.stream.getAudioTracks().forEach(t=>stream.addTrack(t)); }
+    const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+    if(!mime) throw new Error('Browser tidak mendukung perekaman ke format WebM.');
+    const parts=[]; rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});
+    rec.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data); };
+    const stopped=new Promise((res,rej)=>{ rec.onstop=res; rec.onerror=e=>rej(e.error||new Error('MediaRecorder error')); });
+    $('pg2').style.display='block'; exporting=true;
+    const finished=new Promise(r=>{exportDone=r;});
+    rec.start(500); play(); await finished;
+    await new Promise(r=>setTimeout(r,400)); rec.stop(); await stopped;
+    pause(); exporting=false;
+    dl('video-caption.webm',new Blob(parts,{type:'video/webm'}));
+    $('pgb2').style.width='100%'; $('st2').textContent='Selesai. Berkas video-caption.webm diunduh.';
+  }catch(e){ showErr('Ekspor video gagal.',e); $('st2').textContent='Ekspor gagal.'; try{ if(rec&&rec.state!=='inactive') rec.stop(); }catch(_){} }
+  finally{ exporting=false; exportDone=null; if(mGain) mGain.gain.value=1; pause();
+    btns.forEach(b=>b.disabled=false); $('bTr').disabled=!file; $('bPlay').disabled=!dur(); }
+};
+
+buildLines();
+})();
+</script>
+</body>
+</html>
