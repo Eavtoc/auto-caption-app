@@ -74,12 +74,29 @@ textarea{min-height:84px;resize:vertical;font:inherit}
         <option value="Xenova/whisper-small">Whisper Small (paling akurat, ±250 MB)</option></select></div>
       <div><label for="lang">Bahasa</label><select id="lang">
         <option value="indonesian">Indonesia</option><option value="english">Inggris</option>
+        <option value="chinese">Mandarin</option><option value="japanese">Jepang</option>
+        <option value="korean">Korea</option>
         <option value="javanese">Jawa</option><option value="sundanese">Sunda</option>
         <option value="auto">Deteksi otomatis</option></select></div>
     </div>
-    <div class="btns"><button id="bTr" class="pri" disabled>Buat caption otomatis</button></div>
+    <label style="display:flex;gap:8px;align-items:flex-start;color:var(--tx);margin-top:12px;cursor:pointer">
+      <input type="checkbox" id="trId" checked style="margin-top:3px">
+      <span>Terjemahkan otomatis ke <b>Bahasa Indonesia</b> setelah transkripsi</span>
+    </label>
+    <label for="trSrc">Bahasa sumber terjemahan → Indonesia</label>
+    <select id="trSrc">
+      <option value="auto">Otomatis (dari bahasa transkripsi / deteksi teks)</option>
+      <option value="zh">Mandarin</option><option value="ja">Jepang</option>
+      <option value="ko">Korea</option><option value="en">Inggris</option>
+      <option value="id">Sudah Indonesia (lewati terjemahan)</option>
+    </select>
+    <div class="btns">
+      <button id="bTr" class="pri" disabled>Buat caption otomatis</button>
+      <button id="bTranslate" disabled>Terjemahkan caption ke Indonesia</button>
+    </div>
     <div class="prog" id="pg"><div id="pgb"></div></div>
     <div class="st" id="st"></div>
+    <div class="st">Terjemahan memakai model OPUS-MT di browser (tanpa API key/server). Unduhan pertama ±110 MB per model dan tersimpan di cache browser: Inggris→Indonesia 1 model; Mandarin/Jepang/Korea→Indonesia lewat Inggris, 2 model (±220 MB). Video sangat panjang (mis. 9 jam) akan sangat lama dan berat di browser/HP — potong dulu jadi bagian pendek.</div>
   </section>
   <section>
     <h2>3. Gaya caption</h2>
@@ -121,11 +138,11 @@ textarea{min-height:84px;resize:vertical;font:inherit}
     <h2>6. Ekspor</h2>
     <div class="btns">
       <button id="bVid" class="am" disabled>Ekspor video (.webm)</button>
-      <button id="bSrt" disabled>Unduh .srt</button>
-      <button id="bVtt" disabled>Unduh .vtt</button>
+      <button id="bSrt" disabled>Unduh subtitle .srt</button>
+      <button id="bVtt" disabled>Unduh subtitle .vtt</button>
     </div>
     <div class="prog" id="pg2"><div id="pgb2"></div></div>
-    <div class="st" id="st2">Ekspor berjalan real-time. Biarkan tab tetap terbuka dan terlihat.</div>
+    <div class="st" id="st2">File .srt/.vtt bisa dipakai menonton offline (mis. di VLC/MX Player, beri nama sama dengan file video). Ekspor video berjalan real-time; biarkan tab tetap terbuka dan terlihat.</div>
   </section>
 </aside>
 </main>
@@ -139,6 +156,7 @@ const $=id=>document.getElementById(id);
 const cv=$('cv'), ctx=cv.getContext('2d'), vid=$('vid');
 let file=null, objUrl=null, demo=false, demoT=0, demoDur=0, playing=false, lastTs=0;
 let words=[], lines=[], offset=0, exporting=false, exportDone=null, engines={}, noWorker=false;
+let translators={}, translatedId=false, translating=false;
 let actx=null, mAudio=null, mDest=null, mGain=null;
 
 /* ---------- Error ---------- */
@@ -177,6 +195,7 @@ $('ratio').onchange=sizeCanvas;
 function buildLines(){
   lines=[]; for(let i=0;i<words.length;i+=3){ const w=words.slice(i,i+3); lines.push({words:w,start:w[0].start,end:w[w.length-1].end}); }
   renderEditor(); const ok=lines.length>0; ['bVid','bSrt','bVtt'].forEach(i=>$(i).disabled=!ok||(!demo&&!file&&i==='bVid'));
+  $('bTranslate').disabled=!ok||translating;
 }
 function lineText(l){return l.words.map(w=>w.text).join(' ');}
 function renderEditor(){
@@ -306,7 +325,7 @@ requestAnimationFrame(tick);
 /* ---------- Muat video ---------- */
 $('file').onchange=e=>{
   const f=e.target.files[0]; if(!f) return; clearErr(); pause();
-  file=f; demo=false; words=[]; lines=[]; buildLines(); lastOn=-1;
+  file=f; demo=false; words=[]; lines=[]; translatedId=false; buildLines(); lastOn=-1;
   if(objUrl) URL.revokeObjectURL(objUrl);
   objUrl=URL.createObjectURL(f); vid.preload='auto'; vid.src=objUrl; vid.load();
   $('bTr').disabled=false; $('bPlay').disabled=true; $('seek').disabled=true; $('st').textContent='Memuat '+f.name+'…';
@@ -323,7 +342,7 @@ vid.addEventListener('error',()=>{
 
 /* ---------- Demo ---------- */
 $('bDemo').onclick=()=>{
-  clearErr(); pause(); demo=true; file=file; 
+  clearErr(); pause(); demo=true; file=file; translatedId=false;
   const txt='Halo semua selamat datang di Auto Caption APP aplikasi pembuat caption otomatis langsung dari browser kamu tanpa server dan tanpa kunci API silakan coba berbagai gaya yang tersedia'.split(' ');
   words=txt.map((t,i)=>({text:t,start:0.4+i*0.42,end:0.4+(i+1)*0.42-0.04}));
   closeGaps(words); demoDur=words[words.length-1].end+1.5; demoT=0; sizeCanvas(); buildLines();
@@ -483,21 +502,120 @@ $('bTr').onclick=async()=>{
       if(w.end==null){ const nx=all[i+1]; w.end=nx?nx.start:w.start+0.4; }
       if(w.end<=w.start) w.end=w.start+0.15; }
     if(!all.length) throw new Error('Tidak ada ucapan yang terdeteksi. Coba bahasa lain, model yang lebih besar, atau video dengan suara lebih jelas.');
-    words=all; closeGaps(words); demo=false; lines=[]; buildLines();
+    words=all; closeGaps(words); demo=false; lines=[]; translatedId=false; buildLines();
     const fixed=applyRules(parseDict($('dict').value));
     setProg(100,`Selesai: ${words.length} kata, ${lines.length} baris caption.`+(fixed?` Kamus: ${fixed} penggantian.`:''));
+    if($('trId').checked&&lang!=='indonesian') await translateToId();
   }catch(e){ showErr('Transkripsi gagal.',e); $('st').textContent='Gagal. Lihat pesan error di bawah pemutar.'; }
   finally{ $('bTr').disabled=!file; }
 };
+
+/* ---------- Terjemahan ke Bahasa Indonesia (OPUS-MT) ---------- */
+const TR_MODELS={zh:'Xenova/opus-mt-zh-en',ja:'Xenova/opus-mt-ja-en',ko:'Xenova/opus-mt-ko-en',en:'Xenova/opus-mt-en-id'};
+function detectTrSrc(){
+  const sel=$('trSrc').value; if(sel!=='auto') return sel;
+  const map={chinese:'zh',japanese:'ja',korean:'ko',english:'en',indonesian:'id'};
+  if(map[$('lang').value]) return map[$('lang').value];
+  const txt=lines.map(lineText).join(' ');
+  const cnt=re=>(txt.match(re)||[]).length;
+  if(cnt(/[぀-ヿ]/g)>2) return 'ja';
+  if(cnt(/[가-힯]/g)>2) return 'ko';
+  if(cnt(/[一-鿿]/g)>2) return 'zh';
+  return 'en';
+}
+async function loadTranslator(model,label){
+  if(translators[model]) return translators[model];
+  let tf;
+  try{ tf=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3'); }
+  catch(e){ throw Object.assign(new Error('Gagal memuat Transformers.js dari cdn.jsdelivr.net. Periksa koneksi internet. Detail: '+(e&&e.message?e.message:e)),{name:'LoadError'}); }
+  tf.env.allowLocalModels=false;
+  const files={};
+  const onP=p=>{
+    if(p.status==='progress'&&p.file){ files[p.file]={l:p.loaded||0,t:p.total||0}; let L=0,T=0; for(const k in files){L+=files[k].l;T+=files[k].t;} if(T) setProg(L/T*100,'Mengunduh '+label+': '+Math.round(L/T*100)+'% (±110 MB, sekali saja lalu tersimpan di cache)'); }
+    else if(p.status==='ready') setProg(100,'Model '+label+' siap.');
+  };
+  try{ translators[model]=await tf.pipeline('translation',model,{progress_callback:onP}); }
+  catch(e){ throw Object.assign(new Error('Gagal mengunduh/memuat model terjemahan '+model+' dari Hugging Face. Periksa koneksi internet dan ruang penyimpanan browser. Detail: '+(e&&e.message?e.message:e)),{name:'ModelError'}); }
+  return translators[model];
+}
+const trText=out=>{ const o=Array.isArray(out)?out[0]:out; return ((o&&o.translation_text)||'').trim(); };
+function joinSrc(ws,src){
+  const t=ws.map(w=>w.text).join(' ');
+  return (src==='zh'||src==='ja')?t.replace(/\s+/g,''):t.replace(/\s+/g,' ').trim();
+}
+/* Gabung baris 3 kata jadi potongan kalimat agar hasil terjemahan masuk akal. */
+function chunkLines(src){
+  const chunks=[]; let cur=null;
+  const flush=()=>{ if(cur&&cur.words.length) chunks.push(cur); cur=null; };
+  lines.forEach((l,i)=>{
+    if(cur&&l.start-cur.end>1.5) flush();
+    if(!cur) cur={start:l.start,end:l.end,words:[]};
+    cur.words.push(...l.words); cur.end=l.end;
+    const txt=joinSrc(cur.words,src);
+    if(cur.end-cur.start>=10||txt.length>=90||(/[.!?。！？]$/.test(txt)&&cur.end-cur.start>=3)) flush();
+    if(i===lines.length-1) flush();
+  });
+  return chunks;
+}
+async function translateToId(){
+  if(!lines.length||translating) return false;
+  const src=detectTrSrc();
+  if(src==='id'){ translatedId=true; $('st').textContent='Caption sudah bahasa Indonesia, terjemahan dilewati.'; return true; }
+  translating=true; $('bTranslate').disabled=true; $('bTr').disabled=true;
+  try{
+    const names={zh:'Mandarin',ja:'Jepang',ko:'Korea',en:'Inggris'};
+    setProg(0,'Menyiapkan terjemahan '+names[src]+' → Indonesia…');
+    const toEn=src==='en'?null:await loadTranslator(TR_MODELS[src],'terjemahan '+names[src]+'→Inggris');
+    const toId=await loadTranslator(TR_MODELS.en,'terjemahan Inggris→Indonesia');
+    const chunks=chunkLines(src), outWords=[];
+    for(let i=0;i<chunks.length;i++){
+      setProg(i/chunks.length*100,'Menerjemahkan ke Indonesia: bagian '+(i+1)+' dari '+chunks.length);
+      await new Promise(r=>setTimeout(r,20));
+      const c=chunks[i]; let text=joinSrc(c.words,src); if(!text) continue;
+      if(toEn) text=trText(await toEn(text));
+      if(!text) continue;
+      const parts=trText(await toId(text)).split(/\s+/).filter(Boolean);
+      if(!parts.length) continue;
+      const span=Math.max(0.3,c.end-c.start);
+      parts.forEach((p,k)=>outWords.push({text:p,start:c.start+span*k/parts.length,end:c.start+span*(k+1)/parts.length}));
+    }
+    if(!outWords.length) throw new Error('Hasil terjemahan kosong. Coba pilih bahasa sumber secara manual.');
+    words=outWords; closeGaps(words); translatedId=true; buildLines();
+    setProg(100,'Terjemahan selesai: caption bahasa Indonesia, '+lines.length+' baris. Unduh .srt/.vtt di bagian Ekspor untuk nonton offline.');
+    return true;
+  }catch(e){
+    showErr('Terjemahan ke Indonesia gagal. Caption asli tidak diubah.',e);
+    $('st').textContent='Terjemahan gagal. Caption asli tetap utuh.';
+    return false;
+  }finally{
+    translating=false; $('bTranslate').disabled=!lines.length; $('bTr').disabled=!file;
+  }
+}
+$('bTranslate').onclick=()=>{ clearErr(); translateToId(); };
 
 /* ---------- SRT / VTT ---------- */
 function tstamp(t,comma){ t=Math.max(0,t+offset); const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=Math.floor(t%60),ms=Math.round((t-Math.floor(t))*1000)%1000;
   const p=(n,l=2)=>String(n).padStart(l,'0'); return `${p(h)}:${p(m)}:${p(s)}${comma?',':'.'}${p(ms,3)}`; }
 function dl(name,blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+/* Gabung baris pendek jadi cue subtitle yang enak dibaca saat nonton offline. */
+function subCues(){
+  const cues=[]; let cur=null;
+  const flush=()=>{ if(cur) cues.push(cur); cur=null; };
+  lines.forEach((l,i)=>{
+    const txt=lineText(l).trim(); if(!txt) return;
+    if(cur&&(l.start-cur.end>1||cur.end-cur.start>=4||(cur.text+' '+txt).length>84)) flush();
+    if(!cur) cur={start:l.start,end:l.end,text:txt};
+    else { cur.end=l.end; cur.text+=' '+txt; }
+    if(i===lines.length-1) flush();
+  });
+  flush();
+  cues.forEach(c=>{ if(c.end<=c.start) c.end=c.start+0.5; });
+  return cues;
+}
 function subs(kind){
   const vtt=kind==='vtt'; let o=vtt?'WEBVTT\n\n':'';
-  lines.forEach((l,i)=>{ o+=(vtt?'':(i+1)+'\n')+tstamp(l.start,!vtt)+' --> '+tstamp(l.end,!vtt)+'\n'+lineText(l)+'\n\n'; });
-  dl('caption.'+kind,new Blob([o],{type:'text/plain;charset=utf-8'}));
+  subCues().forEach((c,i)=>{ o+=(vtt?'':(i+1)+'\n')+tstamp(c.start,!vtt)+' --> '+tstamp(c.end,!vtt)+'\n'+c.text+'\n\n'; });
+  dl((translatedId?'subtitle-indonesia':'caption')+'.'+kind,new Blob([o],{type:'text/plain;charset=utf-8'}));
 }
 $('bSrt').onclick=()=>subs('srt'); $('bVtt').onclick=()=>subs('vtt');
 
