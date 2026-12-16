@@ -136,6 +136,9 @@ textarea{min-height:84px;resize:vertical;font:inherit}
   </section>
   <section>
     <h2>6. Ekspor</h2>
+    <label for="chunkStart">Potongan ini mulai di video asli pada (jam:menit:detik)</label>
+    <input type="text" id="chunkStart" inputmode="numeric" placeholder="0:00:00" value="0:00:00">
+    <div class="st">Untuk video panjang yang diproses per potongan: isi titik mulai potongan ini di video utuhnya, mis. potongan kedua mulai menit 30 isi 0:30:00. Waktu di file .srt/.vtt akan digeser sejumlah itu supaya sinkron dengan video utuh. Dari awal, biarkan 0:00:00. Angka saja juga bisa, artinya menit (30 = 0:30:00).</div>
     <div class="btns">
       <button id="bVid" class="am" disabled>Ekspor video (.webm)</button>
       <button id="bSrt" disabled>Unduh subtitle .srt</button>
@@ -612,9 +615,18 @@ function subCues(){
   cues.forEach(c=>{ if(c.end<=c.start) c.end=c.start+0.5; });
   return cues;
 }
+function chunkOffset(){
+  const v=($('chunkStart').value||'').trim(); if(!v) return 0;
+  const m=v.match(/^(?:(\d+):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d{1,3}))?$/)||v.match(/^(\d+)$/);
+  if(!m) return null;
+  if(m.length===2) return parseInt(m[1],10)*60;
+  return (parseInt(m[1]||'0',10)*3600)+(parseInt(m[2],10)*60)+parseInt(m[3],10)+((m[4]||'0').padEnd(3,'0')/1000);
+}
 function subs(kind){
+  const add=chunkOffset();
+  if(add===null){ $('st2').textContent='Format titik mulai tidak valid. Pakai jam:menit:detik, contoh 0:30:00 atau 1:30:00.'; return; }
   const vtt=kind==='vtt'; let o=vtt?'WEBVTT\n\n':'';
-  subCues().forEach((c,i)=>{ o+=(vtt?'':(i+1)+'\n')+tstamp(c.start,!vtt)+' --> '+tstamp(c.end,!vtt)+'\n'+c.text+'\n\n'; });
+  subCues().forEach((c,i)=>{ o+=(vtt?'':(i+1)+'\n')+tstamp(c.start+add,!vtt)+' --> '+tstamp(c.end+add,!vtt)+'\n'+c.text+'\n\n'; });
   dl((translatedId?'subtitle-indonesia':'caption')+'.'+kind,new Blob([o],{type:'text/plain;charset=utf-8'}));
 }
 $('bSrt').onclick=()=>subs('srt'); $('bVtt').onclick=()=>subs('vtt');
